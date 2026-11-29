@@ -16,7 +16,7 @@ pub mod SG.Manager {
         rc: Region[r]
     }
 
-    pub def empty(rc: Region[r]): Manager[r] \ r = {
+    pub def empty(rc: Region[r]): Manager[r] \ Write[r] = {
         new Manager @ rc {
             files = MutMap.empty(rc),
             cachedCompilation = None,
@@ -24,23 +24,23 @@ pub mod SG.Manager {
         }
     }
 
-    pub def updateSource(src: Source, program: String, m: Manager[r]): Unit \ r = {
+    pub def updateSource(src: Source, program: String, m: Manager[r]): Unit \ { Read[r], Write[r] } = {
         MutMap.put(src, program, m->files);
         m->cachedCompilation = None
     }
 
-    pub def updateFile(path: String, m: Manager[r]): Result[IoError, Unit] \ r + Fs.FileRead = {
+    pub def updateFile(path: String, m: Manager[r]): Result[IoError, Unit] \ { Read[r], Write[r], Fs.FileRead } = {
         forM (content <- Fs.FileRead.read(path))
         yield updateSource(Source.File(path), content, m)
     }
 
-    pub def addFileIfNotPresent(path: String, m: Manager[r]): Result[IoError, Unit] \ r + Fs.FileRead = {
+    pub def addFileIfNotPresent(path: String, m: Manager[r]): Result[IoError, Unit] \ { Read[r], Write[r], Fs.FileRead } = {
         if (m->files |> MutMap.memberOf(Source.File(path))) Result.Ok(())
         else forM (content <- Fs.FileRead.read(path))
              yield updateSource(Source.File(path), content, m)
     }
 
-    pub def check(m: Manager[r]): Validation[Error, CheckResult] \ r = {
+    pub def check(m: Manager[r]): Validation[Error, CheckResult] \ { Read[r], Write[r] } = {
         match m->cachedCompilation {
             case Some(c) =>
                 c

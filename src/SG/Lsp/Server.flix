@@ -58,7 +58,7 @@ pub mod SG.Lsp.Server {
         manager: Manager[r]
     }
 
-    pub def mkServer(rc: Region[r]): {server = LanguageServer, connect = LanguageClient -> Unit \ r} \ r + IO = {
+    pub def mkServer(rc: Region[r]): {server = LanguageServer, connect = LanguageClient -> Unit \ Write[r]} \ { Write[r], IO } = {
         let server = new Server @ rc {
             manager = Manager.empty(rc),
             client = None
@@ -101,22 +101,22 @@ pub mod SG.Lsp.Server {
 
     def mkTextDocumentService(s: Server[r]): TextDocumentService \ IO = {
         new TextDocumentService {
-            def didOpen(_this: TextDocumentService, params: DidOpenTextDocumentParams): Unit \ IO + r = {
+            def didOpen(_this: TextDocumentService, params: DidOpenTextDocumentParams): Unit \ { Read[r], Write[r], IO } = {
                 System.err.println("didOpen");
                 s |> addUriIfNotPresent(params.getTextDocument().getUri())
             }
             def didClose(_this: TextDocumentService, _params: DidCloseTextDocumentParams): Unit \ IO = {
                 System.err.println("didClose")
             }
-            def didChange(_this: TextDocumentService, params: DidChangeTextDocumentParams): Unit \ IO + r = {
+            def didChange(_this: TextDocumentService, params: DidChangeTextDocumentParams): Unit \ { Read[r], Write[r], IO } = {
                 System.err.println("didChange");
                 s |> updateUri(params.getTextDocument().getUri())
             }
-            def didSave(_this: TextDocumentService, params: DidSaveTextDocumentParams): Unit \ IO + r = {
+            def didSave(_this: TextDocumentService, params: DidSaveTextDocumentParams): Unit \ { Read[r], Write[r], IO } = {
                 System.err.println("didSave");
                 s |> updateUri(params.getTextDocument().getUri())
             }
-            def documentHighlight(_this: TextDocumentService, params: DocumentHighlightParams): CompletableFuture[JList[JObject]] \ IO + r = {
+            def documentHighlight(_this: TextDocumentService, params: DocumentHighlightParams): CompletableFuture[JList[JObject]] \ { Read[r], Write[r], IO } = {
                 System.err.println("documentHighlight");
                 s |> addUriIfNotPresent(params.getTextDocument().getUri());
                 let highlights = match s->manager |> Manager.check {
@@ -140,7 +140,7 @@ pub mod SG.Lsp.Server {
                 let l: JList[JObject] = checked_cast(list);
                 CompletableFuture.completedFuture(l)
             }
-            def definition(_this: TextDocumentService, params: DefinitionParams): CompletableFuture[JEither[JList[JObject], JList[JObject]]] \ IO + r = {
+            def definition(_this: TextDocumentService, params: DefinitionParams): CompletableFuture[JEither[JList[JObject], JList[JObject]]] \ { Read[r], Write[r], IO } = {
                 System.err.println("definition");
                 let uri = params.getTextDocument().getUri();
                 s |> addUriIfNotPresent(params.getTextDocument().getUri());
@@ -167,15 +167,15 @@ pub mod SG.Lsp.Server {
         }
     }
 
-    def addUriIfNotPresent(uri: String, s: Server[r]): Unit \ r + IO = {
+    def addUriIfNotPresent(uri: String, s: Server[r]): Unit \ { Read[r], Write[r], IO } = {
         addFileIfNotPresent(pathFromUri(uri), s)
     }
 
-    def updateUri(uri: String, s: Server[r]): Unit \ r + IO = {
+    def updateUri(uri: String, s: Server[r]): Unit \ { Read[r], Write[r], IO } = {
         updateFile(pathFromUri(uri), s)
     }
 
-    def addFileIfNotPresent(path: String, s: Server[r]): Unit \ r + IO = {
+    def addFileIfNotPresent(path: String, s: Server[r]): Unit \ { Read[r], Write[r], IO } = {
         logDev("Manager", "${path} is detected");
         let res = run s->manager |> Manager.addFileIfNotPresent(path) with Fs.FileRead.runWithIO;
         match res {
@@ -184,7 +184,7 @@ pub mod SG.Lsp.Server {
         }
     }
 
-    def updateFile(path: String, s: Server[r]): Unit \ r + IO = {
+    def updateFile(path: String, s: Server[r]): Unit \ { Read[r], Write[r], IO } = {
         logDev("Manager", "${path} is changed");
         let res = run s->manager |> Manager.updateFile(path) with Fs.FileRead.runWithIO;
         match res {
@@ -197,7 +197,7 @@ pub mod SG.Lsp.Server {
         Paths.get(new URI(uri)).toString()
     }
 
-    def showError(msg: String, s: Server[r]): Unit \ IO + r = {
+    def showError(msg: String, s: Server[r]): Unit \ { Read[r], IO } = {
         s->client |> Option.forEach(c -> c.showMessage(new MessageParams(MessageType.Error, msg)))
     }
 

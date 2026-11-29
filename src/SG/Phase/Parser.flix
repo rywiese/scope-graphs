@@ -25,7 +25,7 @@ pub mod SG.Phase.Parser {
         src = Source
     }
 
-    def newState(rc: Region[r], src: Source, v: Vector[Token]): State[r] \ r = {
+    def newState(rc: Region[r], src: Source, v: Vector[Token]): State[r] \ Write[r] = {
         {
             vc = VC.mk(rc, v),
             src = src
@@ -54,14 +54,14 @@ pub mod SG.Phase.Parser {
         with Crash.runWith(Result.Err)
     }
 
-    def parseCursor(s: State[r]): ParsedAst.Scope \ r + Crash = {
+    def parseCursor(s: State[r]): ParsedAst.Scope \ { Read[r], Write[r], Crash } = {
         let scope = s |> parseScope(s |> latestLoc);
         s |> parseWsAny;
         if (s#vc |> VC.inBounds) s |> errExpect(expected = None |> peekToString, s#vc |> VC.peek |> peekToString, s |> latestLoc)
         else scope
     }
 
-    def parseScope(startLoc: LocRange, s: State[r]): ParsedAst.Scope \ r + Crash = region rc {
+    def parseScope(startLoc: LocRange, s: State[r]): ParsedAst.Scope \ { Read[r], Write[r], Crash } = region rc {
         let uses = MutList.empty(rc);
         let modules = MutList.empty(rc);
         let aliases = MutList.empty(rc);
@@ -96,7 +96,7 @@ pub mod SG.Phase.Parser {
         aliases: MutList[ParsedAst.TypeAlias, rc],
         enums: MutList[ParsedAst.Enum, rc],
         defs: MutList[ParsedAst.Def, rc]
-    ): Bool \ r + rc + Crash = {
+    ): Bool \ { Read[r], Write[r], Read[rc], Write[rc], Crash } = {
         let (ac, acLoc) = parseAccess(s);
         parseWsAny(s);
         let p1 = pushOpt(modules, parseModule(ac, acLoc, s));
@@ -116,7 +116,7 @@ pub mod SG.Phase.Parser {
     ///
     /// Returns `true` if a value was pushed.
     ///
-    def pushOpt(l: MutList[a, rc], x: Option[a]): Bool \ rc = match x {
+    def pushOpt(l: MutList[a, rc], x: Option[a]): Bool \ { Read[rc], Write[rc] } = match x {
         case Some(v) => MutList.push(v, l); true
         case None => false
     }
@@ -126,7 +126,7 @@ pub mod SG.Phase.Parser {
     /// Returns (_, true) if any non-space input was consumed.
     ///
     /// Handles prefix space.
-    def parseAccess(s: State[r]): (Access, Option[LocRange]) \ r = {
+    def parseAccess(s: State[r]): (Access, Option[LocRange]) \ { Read[r], Write[r] } = {
         s |> parseWsAny;
         match s |> parseKeywordOpt("pub") {
             case Some(loc) => (Access.Public, Some(loc))
@@ -138,7 +138,7 @@ pub mod SG.Phase.Parser {
     /// If the cursor is at "mod " then parsing will start, otherwise None is returned.
     ///
     /// DOES NOT handle prefix space.
-    def parseModule(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.Module] \ r + Crash = {
+    def parseModule(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.Module] \ { Read[r], Write[r], Crash } = {
         s |> parseKeywordOpt("mod") |> map(modLoc -> {
             let startLoc = acLoc |> Option.getWithDefault(modLoc);
             let name = s !> parseWsAny |> parseName;
@@ -154,7 +154,7 @@ pub mod SG.Phase.Parser {
     /// If the cursor is at "type " then parsing will start, otherwise None is returned.
     ///
     /// DOES NOT handle prefix space.
-    def parseTypeAlias(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.TypeAlias] \ r + Crash = {
+    def parseTypeAlias(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.TypeAlias] \ { Read[r], Write[r], Crash } = {
         s |> parseKeywordOpt("type") |> map(typeLoc -> {
             let startLoc = acLoc |> Option.getWithDefault(typeLoc);
             s !> parseWsAny |> parseKeyword("alias");
@@ -175,7 +175,7 @@ pub mod SG.Phase.Parser {
     /// If the cursor is at "enum " then parsing will start, otherwise None is returned.
     ///
     /// DOES NOT handle prefix space.
-    def parseEnum(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.Enum] \ r + Crash = {
+    def parseEnum(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.Enum] \ { Read[r], Write[r], Crash } = {
         s |> parseKeywordOpt("enum") |> map(enumLoc -> {
             let startLoc = acLoc |> Option.getWithDefault(enumLoc);
             let name = s !> parseWsAny |> parseWord;
@@ -196,7 +196,7 @@ pub mod SG.Phase.Parser {
     /// If the cursor is at "case " or "pub " then parsing will start, otherwise None is returned.
     ///
     /// Handles prefix space.
-    def parseEnumCase(s: State[r]): Option[EnumCase] \ r + Crash = {
+    def parseEnumCase(s: State[r]): Option[EnumCase] \ { Read[r], Write[r], Crash } = {
         let (ac, acLocOpt) = s |> parseAccess;
         let caseLoc = match acLocOpt {
             case Some(acLoc) =>
@@ -220,7 +220,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseType(s: State[r]): Tpe \ r + Crash = {
+    def parseType(s: State[r]): Tpe \ { Read[r], Write[r], Crash } = {
         let name = s !> parseWsAny |> parseName;
         let base = Tpe.Base(name, name |> Located.getLoc);
         if (s |> parseTokenBool(TokenKind.ParenSquareLeft)) {
@@ -237,7 +237,7 @@ pub mod SG.Phase.Parser {
     /// If the cursor is at "def " then parsing will start, otherwise None is returned.
     ///
     /// DOES NOT handle prefix space.
-    def parseDef(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.Def] \ r + Crash = {
+    def parseDef(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.Def] \ { Read[r], Write[r], Crash } = {
         s |> parseKeywordOpt("def") |> map(defLoc -> {
             let firstLoc = acLoc |> Option.getWithDefault(defLoc);
             let name = s !> parseWsAny |> parseWord;
@@ -262,7 +262,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseParam(s: State[r]): (LocString, Tpe) \ r + Crash = {
+    def parseParam(s: State[r]): (LocString, Tpe) \ { Read[r], Write[r], Crash } = {
         let name = s !> parseWsAny |> parseWord;
         s |> parseToken(TokenKind.Colon);
         let tpe = s |> parseType;
@@ -270,7 +270,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseExpSimple(s: State[r]): (Exp, Bool) \ r + Crash = {
+    def parseExpSimple(s: State[r]): (Exp, Bool) \ { Read[r], Write[r], Crash } = {
         s |> parseWsAny;
         let peeked = match s#vc |> VC.peek {
             case Some(v) => v
@@ -313,7 +313,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseExp(s: State[r]): Exp \ r + Crash = {
+    def parseExp(s: State[r]): Exp \ { Read[r], Write[r], Crash } = {
         let (exp, stop) = s |> parseExpSimple;
         if (stop) exp
         else if (s |> parseTokenBool(TokenKind.ParenSoftLeft)) {
@@ -339,7 +339,7 @@ pub mod SG.Phase.Parser {
     /// If the cursor is at "use " then parsing will start, otherwise None is returned.
     ///
     /// DOES NOT handle prefix space.
-    def parseUse(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.Use] \ r + Crash = {
+    def parseUse(ac: Access, acLoc: Option[LocRange], s: State[r]): Option[ParsedAst.Use] \ { Read[r], Write[r], Crash } = {
         s |> parseKeywordOpt("use") |> map(useLoc -> {
             let startLoc = acLoc |> Option.getWithDefault(useLoc);
             let name = s !> parseWsAny |> parseName;
@@ -356,7 +356,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseName(s: State[r]): Name \ r + Crash = {
+    def parseName(s: State[r]): Name \ { Read[r], Write[r], Crash } = {
         s |> parseWsAny;
         def loop(acc) = match s |> parseWordOpt {
             case Some(n) =>
@@ -374,7 +374,7 @@ pub mod SG.Phase.Parser {
     /// `f` does not need to handle prefix space.
     ///
     /// Handles prefix space.
-    def parseCommaSeq(f: State[r] -> t \ ef, s: State[r]): List[t] \ ef + r = {
+    def parseCommaSeq(f: State[r] -> t \ ef, s: State[r]): List[t] \ { ef, Read[r], Write[r] } = {
         def loop(acc) = {
             let x = s !> parseWsAny |> f;
             if (s !> parseWsAny |> parseTokenBool(TokenKind.Comma)) {
@@ -390,7 +390,7 @@ pub mod SG.Phase.Parser {
     /// `f` does not need to handle prefix space.
     ///
     /// Handles prefix space.
-    def parseRepeated(f: State[r] -> Option[t] \ ef, s: State[r]): List[t] \ ef + r = {
+    def parseRepeated(f: State[r] -> Option[t] \ ef, s: State[r]): List[t] \ { ef, Read[r], Write[r] } = {
         def loop(acc) = {
             match s !> parseWsAny |> f {
                 case Some(v) => loop(v :: acc)
@@ -401,7 +401,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// DOES NOT handle prefix space.
-    def parseKeywordOpt(kw: String, s: State[r]): Option[LocRange] \ r = {
+    def parseKeywordOpt(kw: String, s: State[r]): Option[LocRange] \ { Read[r], Write[r] } = {
         s#vc |> VC.collectIf(token -> match token {
             case Token.Name(name, loc) if name == kw => Some(loc)
             case _ => None
@@ -409,7 +409,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// DOES NOT handle prefix space.
-    def parseKeywordBool(kw: String, s: State[r]): Bool \ r = {
+    def parseKeywordBool(kw: String, s: State[r]): Bool \ { Read[r], Write[r] } = {
         match parseKeywordOpt(kw, s) {
             case Some(_) => true
             case None => false
@@ -417,13 +417,13 @@ pub mod SG.Phase.Parser {
     }
 
     /// DOES NOT handle prefix space.
-    def parseKeyword(kw: String, s: State[r]): Unit \ r + Crash = {
+    def parseKeyword(kw: String, s: State[r]): Unit \ { Read[r], Write[r], Crash } = {
         if (parseKeywordBool(kw, s)) ()
         else s |> errExpect(expected = "'${kw}'", s#vc |> VC.peek |> peekToString, s |> latestLoc)
     }
 
     /// DOES NOT handle prefix space.
-    def parseWordOpt(s: State[r]): Option[LocString] \ r = {
+    def parseWordOpt(s: State[r]): Option[LocString] \ { Read[r], Write[r] } = {
         s#vc |> VC.collectIf(token -> match token {
             case Token.Name(name, loc) => Some(Location.mkLocString(name, loc))
             case _ => None
@@ -431,7 +431,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// DOES NOT handle prefix space.
-    def parseWord(s: State[r]): LocString \ r + Crash = {
+    def parseWord(s: State[r]): LocString \ { Read[r], Write[r], Crash } = {
         match s#vc |> VC.next {
             case Some(Token.Name(name, loc)) => Location.mkLocString(name, loc)
             case Some(other) => s |> errExpect(expected = "${TokenKind.Name}", other |> ToString.toString, other |> Token.getLoc)
@@ -440,7 +440,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Consumes space and comments
-    def parseWsAny(s: State[r]): Unit \ r =
+    def parseWsAny(s: State[r]): Unit \ { Read[r], Write[r] } =
         s#vc |> VC.advanceWhile(token -> match token {
             case Token.Space(_) => true
             case Token.Comment(_, _) => true
@@ -448,7 +448,7 @@ pub mod SG.Phase.Parser {
         })
 
     /// Handles prefix space.
-    def parseTokenWithLoc(kind: TokenKind, s: State[r]): LocRange \ r + Crash = {
+    def parseTokenWithLoc(kind: TokenKind, s: State[r]): LocRange \ { Read[r], Write[r], Crash } = {
         s |> parseWsAny;
         match s |> parseTokenOpt(kind) {
             case Some(loc) => loc
@@ -461,7 +461,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseToken(kind: TokenKind, s: State[r]): Unit \ r + Crash = {
+    def parseToken(kind: TokenKind, s: State[r]): Unit \ { Read[r], Write[r], Crash } = {
         s |> parseWsAny;
         if (s |> parseTokenBool(kind)) {
             ()
@@ -475,7 +475,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseTokenOpt(tk: TokenKind, s: State[r]): Option[LocRange] \ r = {
+    def parseTokenOpt(tk: TokenKind, s: State[r]): Option[LocRange] \ { Read[r], Write[r] } = {
         s#vc |>
             VC.collectIf(token ->
                 if (token |> Token.getKind == tk) Some(token |> Located.getLoc)
@@ -484,12 +484,12 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseTokenBool(tk: TokenKind, s: State[r]): Bool \ r = {
+    def parseTokenBool(tk: TokenKind, s: State[r]): Bool \ { Read[r], Write[r] } = {
         s#vc |> VC.advanceIf(Token.getKind >> Eq.eq(tk))
     }
 
     /// Handles prefix space.
-    def parseTokenHint(kind: TokenKind, hints: List[String], s: State[r]): Unit \ r + Crash = {
+    def parseTokenHint(kind: TokenKind, hints: List[String], s: State[r]): Unit \ { Read[r], Write[r], Crash } = {
         s |> parseWsAny;
         if (s |> parseTokenBool(kind)) {
             ()
@@ -500,7 +500,7 @@ pub mod SG.Phase.Parser {
     }
 
     /// Handles prefix space.
-    def parseTokenHintWithLoc(kind: TokenKind, hints: List[String], s: State[r]): LocRange \ r + Crash = {
+    def parseTokenHintWithLoc(kind: TokenKind, hints: List[String], s: State[r]): LocRange \ { Read[r], Write[r], Crash } = {
         s |> parseWsAny;
         match s |> parseTokenOpt(kind) {
             case Some(loc) =>
@@ -518,7 +518,7 @@ pub mod SG.Phase.Parser {
         }
     }
 
-    def latestLoc(s: State[r]): Location.LocRange \ r =
+    def latestLoc(s: State[r]): Location.LocRange \ Read[r] =
         match s#vc |> VC.peekOrPrev {
             case Some(loc) => loc |> Token.getLoc
             case None =>

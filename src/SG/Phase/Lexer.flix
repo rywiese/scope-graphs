@@ -37,7 +37,7 @@ pub mod SG.Phase.Lexer {
         with Crash.runWith(Result.Err)
     }
 
-    def lexCursor(src: Source, sc: SC[r]): Vector[Token] \ r + Crash = {
+    def lexCursor(src: Source, sc: SC[r]): Vector[Token] \ { Read[r], Write[r], Crash } = {
         let s = empty(sc |> SC.getRegion, src, sc);
         lexLoop(s);
         if (sc |> SC.eof) toVector(s)
@@ -51,14 +51,14 @@ pub mod SG.Phase.Lexer {
         src = Source
     }
 
-    def empty(rc: Region[r], src: Source, sc: SC[r]): State[r] \ r = {
+    def empty(rc: Region[r], src: Source, sc: SC[r]): State[r] \ Write[r] = {
         tokens = MutList.empty(rc),
         sc = sc,
         previousEnd = Ref.fresh(rc, Location.mkLoc(line = 1, column = 1, 0, src)),
         src = src
     }
 
-    def collect(t: LocRange -> Token, s: State[r]): Unit \ r = {
+    def collect(t: LocRange -> Token, s: State[r]): Unit \ { Read[r], Write[r] } = {
         let start = s#previousEnd |> Ref.get;
         let end = s#sc |> getLoc(s#src);
         let range = Location.mkLocRange(start = start, end);
@@ -66,10 +66,10 @@ pub mod SG.Phase.Lexer {
         MutList.push(t(range), s#tokens)
     }
 
-    def toVector(s: State[r]): Vector[Token] \ r =
+    def toVector(s: State[r]): Vector[Token] \ Read[r] =
         MutList.toVector(s#tokens)
 
-    def lexLoop(s: State[r]): Unit \ r + Crash = {
+    def lexLoop(s: State[r]): Unit \ { Read[r], Write[r], Crash } = {
         let startOffset = s#sc |> SC.getOffset;
 
         lexWs(s);
@@ -85,28 +85,28 @@ pub mod SG.Phase.Lexer {
         else ()
     }
 
-    def lexWs(s: State[r]): Unit \ r = {
+    def lexWs(s: State[r]): Unit \ { Read[r], Write[r] } = {
         if (s#sc |> SC.peekIs(Char.isWhitespace, false)) {
             s#sc |> SC.advanceWhile(Char.isWhitespace);
             s |> collect(Token.Space)
         } else ()
     }
 
-    def lexComment(s: State[r]): Unit \ r = {
+    def lexComment(s: State[r]): Unit \ { Read[r], Write[r] } = {
         if (s#sc |> SC.advanceIfMatchString("//"))
             let comment = s#sc |> SC.advanceWhileAndCollect(c -> not (c == '\r' or c == '\n'));
             s |> collect(Token.Comment(comment))
         else ()
     }
 
-    def lexWord(s: State[r]): Unit \ r = {
+    def lexWord(s: State[r]): Unit \ { Read[r], Write[r] } = {
         if (s#sc |> SC.peekIs(Char.isLetter, false)) {
             let name = s#sc |> SC.advanceWhileAndCollect(c -> Char.isLetter(c) or Char.isDigit(c));
             s |> collect(Token.Name(name))
         } else ()
     }
 
-    def lexInt(s: State[r]): Unit \ r + Crash = {
+    def lexInt(s: State[r]): Unit \ { Read[r], Write[r], Crash } = {
         if (s#sc |> SC.peekIs(Char.isDigit, false)) {
             let loc = s#sc |> getLoc(s#src);
             let intRaw = s#sc |> SC.advanceWhileAndCollect(Char.isDigit);
@@ -118,7 +118,7 @@ pub mod SG.Phase.Lexer {
         } else ()
     }
 
-    def lexParens(s: State[r]): Unit \ r = {
+    def lexParens(s: State[r]): Unit \ { Read[r], Write[r] } = {
         if (s#sc |> SC.advanceIfMatchChar('(')) {
             s |> collect(Token.ParenSoftLeft)
         } else if (s#sc |> SC.advanceIfMatchChar(')')) {
@@ -134,7 +134,7 @@ pub mod SG.Phase.Lexer {
         } else ()
     }
 
-    def lexSymbols(s: State[r]): Unit \ r = {
+    def lexSymbols(s: State[r]): Unit \ { Read[r], Write[r] } = {
         if (s#sc |> SC.advanceIfMatchChar(',')) {
             s |> collect(Token.Comma)
         } else if (s#sc |> SC.advanceIfMatchChar('.')) {
@@ -148,7 +148,7 @@ pub mod SG.Phase.Lexer {
         } else ()
     }
 
-    def getLoc(src: Source, sc: SC[r]): Loc \ r =
+    def getLoc(src: Source, sc: SC[r]): Loc \ Read[r] =
         Location.mkLoc(
             line = SC.getLine(sc) + 1,
             column = SC.getColumn(sc) + 1,
